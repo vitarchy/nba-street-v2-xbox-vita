@@ -83,8 +83,7 @@ matches can hitch. It goes away by itself.
 **Please install it: the port is meant to be played with it.** It is how it was tested and measured.
 
 A separate download, `nba-street-v2-xbox-vita-hd-textures-1.0.zip`. It is not kept in this
-repository: the links (Google Drive, and MEGA) and its SHA-256 are in the notes of each release.
-If you hit MEGA's download limit, use the Google Drive one.
+repository: the link (Google Drive) and its SHA-256 are in the notes of each release.
 
 1. Copy the zip to the Vita and open it in VitaShell.
 2. Copy the **`nbastreetv2`** folder inside it, go to **`ux0:data/`** and paste. It merges
