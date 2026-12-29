@@ -296,6 +296,7 @@ static struct {
     uint64_t pixels;
     uint32_t pixel_max;   /* brightest value any pixel write carried */
     uint32_t clip_x, clip_w, clip_y, clip_h;
+    uint32_t win_type, win_x, win_y;      /* the window clip the title draws through: min | max << 16, both inside; 0 = none yet */
     uint32_t clear_color;
     uint32_t clears, unhandled_total;
     uint32_t flip_read, flip_write, flip_modulo, flips;
@@ -3948,6 +3949,11 @@ static __attribute__((noinline)) void exec_method_full(uint32_t subch, uint32_t 
         s_gpu.clip_y = param & 0xFFFF;
         s_gpu.clip_h = (param >> 16) & 0xFFFF;
         break;
+    /* Window clips: Direct3D's SetViewport and SetScissors clip with region 0 (the others stay empty), draws only and
+     * not clears. Without them the Create Baller screen's shutter shows over the panel it slides behind. */
+    case 0x02B4: s_gpu.win_type = param; break;
+    case 0x02C0: s_gpu.win_x = param; break;
+    case 0x02E0: s_gpu.win_y = param; break;
     case NV097_SET_SURFACE_FORMAT:
         s_gpu.format = param;
         break;

@@ -42,9 +42,10 @@ def glyph(what):
 			f'<path d="M48 7H97Q109 7 109 19V81Q109 93 97 93H19Q7 93 7 81V48Q7 7 48 7Z" fill="{FACE}"/></g>' + text(59, 77, 76, what.upper()), 4)
 	if what in ("touchl", "touchr"):    # the back of the console, the half to touch lit up
 		flip = ' transform="translate(150 0) scale(-1 1)"' if what == "touchr" else ""
-		return draw(150, 100, f'<rect width="150" height="100" rx="26" fill="{RIM}"/><rect x="7" y="7" width="136" height="86" rx="20" fill="{FACE}"/>'
-			f'<g{flip}><path d="M72 17H34Q17 17 17 34V66Q17 83 34 83H72Z" fill="{RIM}"/><path d="M80 20H116Q130 20 130 34V66Q130 80 116 80H80Z" fill="none" stroke="{RIM}" stroke-width="5"/>'
-			f'<circle cx="45" cy="50" r="15" fill="{FACE}"/></g>', 4)
+		# (with the word: at the size of a letter it was taken for the front one)
+		return draw(150, 100, f'<rect width="150" height="100" rx="22" fill="{RIM}"/><rect x="7" y="7" width="136" height="86" rx="16" fill="{FACE}"/>'
+			f'<g{flip}><rect x="16" y="58" width="56" height="26" rx="6" fill="{RIM}"/><rect x="80.5" y="60.5" width="51" height="21" rx="5" fill="none" stroke="{RIM}" stroke-width="5"/></g>'
+			+ text(75, 49, 42, "REAR", 'textLength="118" lengthAdjust="spacingAndGlyphs"'), 4)
 	if what in ("frontl", "frontr"):    # the front, the half of the screen to touch lit up: it stands for a stick pressed
 		flip = ' transform="translate(170 0) scale(-1 1)"' if what == "frontr" else ""
 		return draw(170, 100, f'<rect width="170" height="100" rx="46" fill="{RIM}"/><rect x="7" y="7" width="156" height="86" rx="40" fill="{FACE}"/>'

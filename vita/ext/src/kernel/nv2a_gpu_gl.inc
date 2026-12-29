@@ -1775,10 +1775,30 @@ static void rs_tick(void)
         s_rs_ksum = 0; s_rs_kframes = 0; s_rs_steps_dn = s_rs_steps_up = 0;
     }
 }
+static int s_no_window;                 /* a clear is not held by the window clip */
+/* the title's clip rectangle: the surface's and, for a draw, the window's inside it */
+static void rs_clip(const GpuRT *rt, uint32_t c[4])
+{
+    uint32_t x0 = s_gpu.clip_x, y0 = s_gpu.clip_y, x1 = x0 + s_gpu.clip_w, y1 = y0 + s_gpu.clip_h;
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("NBA2_WINCLIP"); on = !(e && e[0] == '0'); }
+    if (on && !s_no_window && !s_gpu.win_type && s_gpu.win_x && s_gpu.win_y && rt->w >= 512) {
+        const uint32_t wx0 = s_gpu.win_x & 0xFFFu, wx1 = ((s_gpu.win_x >> 16) & 0xFFFu) + 1;
+        const uint32_t wy0 = s_gpu.win_y & 0xFFFu, wy1 = ((s_gpu.win_y >> 16) & 0xFFFu) + 1;
+        if (wx0 > x0) x0 = wx0;
+        if (wy0 > y0) y0 = wy0;
+        if (wx1 < x1) x1 = wx1;
+        if (wy1 < y1) y1 = wy1;
+        if (x1 < x0) x1 = x0;
+        if (y1 < y0) y1 = y0;
+    }
+    c[0] = x0; c[1] = y0; c[2] = x1 - x0; c[3] = y1 - y0;
+}
 /* the viewport and scissor for a target: the title's clip rectangle in its
  * pixels, onto the part of the texture this frame draws into */
 static void rs_view(GpuRT *rt)
 {
+    uint32_t c[4];
     int cw = rt->tw, ch = rt->th;
     if (rs_screen(rt->w) && s_rs_k < 1.0f) {
         cw = ((int)(rt->tw * s_rs_k) + 16) & ~31;
@@ -1787,10 +1807,11 @@ static void rs_view(GpuRT *rt)
     }
     rt->cw = cw; rt->ch = ch;
     gpu_viewport(0, 0, cw, ch);
-    if (s_gpu.clip_x == 0 && s_gpu.clip_y == 0 && (int)s_gpu.clip_w >= rt->lw && (int)s_gpu.clip_h >= rt->h)
+    rs_clip(rt, c);
+    if (c[0] == 0 && c[1] == 0 && (int)c[2] >= rt->lw && (int)c[3] >= rt->h)
         gpu_scissor(0, 0, 0, 0, 0);
     else if (cw == rt->lw && ch == rt->h)
-        gpu_scissor(1, (int)s_gpu.clip_x, (int)s_gpu.clip_y, (int)s_gpu.clip_w, (int)s_gpu.clip_h);
+        gpu_scissor(1, (int)c[0], (int)c[1], (int)c[2], (int)c[3]);
     else {
         /* build 102: the pixels whose centres fall inside the scaled clip
          * rectangle -- the ones a quad over that rectangle covers. Rounding
@@ -1799,12 +1820,12 @@ static void rs_view(GpuRT *rt)
          * radar's thin dark square at 960x544. */
         static uint32_t last[8];                 // fifastreet: the same rectangle comes back for most draws
         static int x0, y0, x1, y1;
-        const uint32_t now[8] = { s_gpu.clip_x, s_gpu.clip_y, s_gpu.clip_w, s_gpu.clip_h, (uint32_t)cw, (uint32_t)ch, (uint32_t)rt->lw, (uint32_t)rt->h };
+        const uint32_t now[8] = { c[0], c[1], c[2], c[3], (uint32_t)cw, (uint32_t)ch, (uint32_t)rt->lw, (uint32_t)rt->h };
         if (memcmp(last, now, sizeof now)) {
             const float fx = (float)cw / (float)rt->lw, fy = (float)ch / (float)rt->h;
-            x0 = (int)ceilf((float)s_gpu.clip_x * fx - 0.5f); y0 = (int)ceilf((float)s_gpu.clip_y * fy - 0.5f);
-            x1 = (int)ceilf((float)(s_gpu.clip_x + s_gpu.clip_w) * fx - 0.5f);
-            y1 = (int)ceilf((float)(s_gpu.clip_y + s_gpu.clip_h) * fy - 0.5f);
+            x0 = (int)ceilf((float)c[0] * fx - 0.5f); y0 = (int)ceilf((float)c[1] * fy - 0.5f);
+            x1 = (int)ceilf((float)(c[0] + c[2]) * fx - 0.5f);
+            y1 = (int)ceilf((float)(c[1] + c[3]) * fy - 0.5f);
             memcpy(last, now, sizeof now);
         }
         gpu_scissor(1, x0, y0, x1 - x0, y1 - y0);
@@ -2301,6 +2322,12 @@ static uint32_t gpu_tex_hash_of(const Texture *t, uint32_t skip)
         skip = 1;
         s_p8_checks++;
         s_p8_words += n / step;
+    }
+    // nba2: the same with 32 bits a texel. The loading cards are ten pieces of 128x256 written over the last card's: what had changed between
+    // samples stayed (the first quotation mark of "Legend"). Those get one word in 15 (no court has that size); the rest, an odd step
+    if (t->color == 0x06 || t->color == 0x07) {
+        step |= 1u;
+        if (t->height == 256 && t->width <= 128) step = 15;
     }
     step *= skip;
     /* each sample is usually a cache miss of its own: ask for all of them
@@ -4984,7 +5011,9 @@ static int gpu_glow_covers(const GpuRT *rt)
 {
     Nv2aVshOutput o;
     int k, seen = 0;
-    if (s_gpu.idx_count != 4 || s_gpu.clip_x || s_gpu.clip_y || (int)s_gpu.clip_w < rt->lw || (int)s_gpu.clip_h < rt->h) return 0;
+    uint32_t c[4];
+    rs_clip(rt, c);
+    if (s_gpu.idx_count != 4 || c[0] || c[1] || (int)c[2] < rt->lw || (int)c[3] < rt->h) return 0;
     for (k = 0; k < 4; k++) {
         if (!transform_vertex(s_idxp[k], &o)) return 0;
         const int l = o.pos[0] <= 1.0f, r = o.pos[0] >= (float)rt->lw - 1.0f, u = o.pos[1] <= 1.0f, d = o.pos[1] >= (float)rt->h - 1.0f;
@@ -5830,7 +5859,7 @@ static void gpu_clear_due(GpuRT *rt)
 
 /* CLEAR_SURFACE: colour (bits 4-7), depth (0) and stencil (1), inside the
  * clip rectangle. */
-static void gpu_clear(uint32_t param)
+static void gpu_clear_now(uint32_t param)
 {
     GpuRT *rt;
     GLbitfield bits = 0;
@@ -5909,6 +5938,12 @@ static void gpu_clear(uint32_t param)
     s_gls.cm = s_gls.dm = s_gls.swm = -1;          /* set directly above */
     s_gpu.clears++;
     note_drawn();
+}
+static void gpu_clear(uint32_t param)
+{
+    s_no_window = 1;
+    gpu_clear_now(param);
+    s_no_window = 0;
 }
 
 /* ---- present ------------------------------------------------------------- */

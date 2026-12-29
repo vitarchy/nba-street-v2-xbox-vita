@@ -1658,10 +1658,30 @@ static void rs_tick(void)
         s_rs_ksum = 0; s_rs_kframes = 0; s_rs_steps_dn = s_rs_steps_up = 0;
     }
 }
+static int s_no_window;                 /* a clear is not held by the window clip */
+/* the title's clip rectangle: the surface's and, for a draw, the window's inside it */
+static void rs_clip(const GpuRT *rt, uint32_t c[4])
+{
+    uint32_t x0 = s_gpu.clip_x, y0 = s_gpu.clip_y, x1 = x0 + s_gpu.clip_w, y1 = y0 + s_gpu.clip_h;
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("NBA2_WINCLIP"); on = !(e && e[0] == '0'); }
+    if (on && !s_no_window && !s_gpu.win_type && s_gpu.win_x && s_gpu.win_y && rt->w >= 512) {
+        const uint32_t wx0 = s_gpu.win_x & 0xFFFu, wx1 = ((s_gpu.win_x >> 16) & 0xFFFu) + 1;
+        const uint32_t wy0 = s_gpu.win_y & 0xFFFu, wy1 = ((s_gpu.win_y >> 16) & 0xFFFu) + 1;
+        if (wx0 > x0) x0 = wx0;
+        if (wy0 > y0) y0 = wy0;
+        if (wx1 < x1) x1 = wx1;
+        if (wy1 < y1) y1 = wy1;
+        if (x1 < x0) x1 = x0;
+        if (y1 < y0) y1 = y0;
+    }
+    c[0] = x0; c[1] = y0; c[2] = x1 - x0; c[3] = y1 - y0;
+}
 /* the viewport and scissor for a target: the title's clip rectangle in its
  * pixels, onto the part of the texture this frame draws into */
 static void rs_view(GpuRT *rt)
 {
+    uint32_t c[4];
     int cw = rt->tw, ch = rt->th;
     if (rs_screen(rt->w) && s_rs_k < 1.0f) {
         cw = ((int)(rt->tw * s_rs_k) + 16) & ~31;
@@ -1670,10 +1690,11 @@ static void rs_view(GpuRT *rt)
     }
     rt->cw = cw; rt->ch = ch;
     gpu_viewport(0, 0, cw, ch);
-    if (s_gpu.clip_x == 0 && s_gpu.clip_y == 0 && (int)s_gpu.clip_w >= rt->lw && (int)s_gpu.clip_h >= rt->h)
+    rs_clip(rt, c);
+    if (c[0] == 0 && c[1] == 0 && (int)c[2] >= rt->lw && (int)c[3] >= rt->h)
         gpu_scissor(0, 0, 0, 0, 0);
     else if (cw == rt->lw && ch == rt->h)
-        gpu_scissor(1, (int)s_gpu.clip_x, (int)s_gpu.clip_y, (int)s_gpu.clip_w, (int)s_gpu.clip_h);
+        gpu_scissor(1, (int)c[0], (int)c[1], (int)c[2], (int)c[3]);
     else {
         /* build 102: the pixels whose centres fall inside the scaled clip
          * rectangle -- the ones a quad over that rectangle covers. Rounding
@@ -1681,9 +1702,9 @@ static void rs_view(GpuRT *rt)
          * column more than the title's mask quads, which then showed: the
          * radar's thin dark square at 960x544. */
         const float fx = (float)cw / (float)rt->lw, fy = (float)ch / (float)rt->h;
-        const int x0 = (int)ceilf((float)s_gpu.clip_x * fx - 0.5f), y0 = (int)ceilf((float)s_gpu.clip_y * fy - 0.5f);
-        const int x1 = (int)ceilf((float)(s_gpu.clip_x + s_gpu.clip_w) * fx - 0.5f);
-        const int y1 = (int)ceilf((float)(s_gpu.clip_y + s_gpu.clip_h) * fy - 0.5f);
+        const int x0 = (int)ceilf((float)c[0] * fx - 0.5f), y0 = (int)ceilf((float)c[1] * fy - 0.5f);
+        const int x1 = (int)ceilf((float)(c[0] + c[2]) * fx - 0.5f);
+        const int y1 = (int)ceilf((float)(c[1] + c[3]) * fy - 0.5f);
         gpu_scissor(1, x0, y0, x1 - x0, y1 - y0);
     }
 }
@@ -4265,7 +4286,7 @@ static void gpu_vis_test(uint32_t key, const Nv2aVshOutput *pt, const float *siz
 
 /* CLEAR_SURFACE: colour (bits 4-7), depth (0) and stencil (1), inside the
  * clip rectangle. */
-static void gpu_clear(uint32_t param)
+static void gpu_clear_now(uint32_t param)
 {
     GpuRT *rt;
     GLbitfield bits = 0;
@@ -4312,6 +4333,12 @@ static void gpu_clear(uint32_t param)
     s_gls.cm = s_gls.dm = s_gls.swm = -1;          /* set directly above */
     s_gpu.clears++;
     note_drawn();
+}
+static void gpu_clear(uint32_t param)
+{
+    s_no_window = 1;
+    gpu_clear_now(param);
+    s_no_window = 0;
 }
 
 /* ---- present ------------------------------------------------------------- */
@@ -7686,8 +7713,8 @@ static int gpu_draw_program(void)
                         b0, b1, v->sb_kind[0], v->sb_kind[1], s_sv_op[0], s_sv_op[1], s_sv_ref[0], s_sv_ref[1],
                         s_gpu.two_side_light);
             }
-            fprintf(stderr, "[PASS] f%u rt %08X %dx%d prog %d vsh %d (%08X) n %u prim %u blend %u %X/%X eq %X depth %u/%X z %08X mask %u cmask %08X atest %u/%X ref %u%s fog %u fogc %08X",
-                    s_gpu_frame, rt->va, rt->w, rt->h, (int)(f - s_progs), (int)(v - s_vshs), v->hash, n, s_gpu.prim,
+            fprintf(stderr, "[PASS] f%u win %X %08X %08X rt %08X %dx%d prog %d vsh %d (%08X) n %u prim %u blend %u %X/%X eq %X depth %u/%X z %08X mask %u cmask %08X atest %u/%X ref %u%s fog %u fogc %08X",
+                    s_gpu_frame, s_gpu.win_type, s_gpu.win_x, s_gpu.win_y, rt->va, rt->w, rt->h, (int)(f - s_progs), (int)(v - s_vshs), v->hash, n, s_gpu.prim,
                     s_gpu.blend_enable, s_gpu.blend_sfactor, s_gpu.blend_dfactor, s_gpu.blend_equation,
                     s_gpu.depth_test, s_gpu.depth_func, s_gpu.zeta_offset, s_gpu.depth_mask, s_gpu.color_mask,
                     s_gpu.alpha_test, s_gpu.alpha_func, s_gpu.alpha_ref & 0xFF, s_atest_skip ? " (dropped)" : "",

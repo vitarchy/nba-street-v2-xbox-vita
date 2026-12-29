@@ -75,8 +75,23 @@ void sub_000A06B0(void) {
 	static uint32_t target = ~0u;
 	if (target == ~0u)
 		target = getenv("NBA2_TARGET") ? (uint32_t)atoi(getenv("NBA2_TARGET")) : 0;
-	if (target && MEM32(0x2C8DD4) == 21)
+	// and NBA2_LEAD=<points> gives them to the first team at the start (the score: table 1 of the match's counts, sub_0006C2A0)
+	static uint32_t lead, given, second;
+	if (target && MEM32(0x2C8DD4) == 21) {
 		MEM32(0x2C8DD4) = target;
+		const int l = getenv("NBA2_LEAD") ? atoi(getenv("NBA2_LEAD")) : 0;		// (under 0: to the second team, the player's in Be A Legend)
+		second = l < 0;
+		lead = (uint32_t)abs(l);
+		given = 0;
+	}
+	if (lead && !given && MEM32(0x2C8DD4) == target && MEM32(0x2C4104)) {
+		const uint32_t counts = MEM32(MEM32(0x2C4104) + 0xC8), tables = counts ? MEM32(counts + 8) : 0, points = tables ? MEM32(tables + 15 * 4 + 8) : 0;
+		if (points && !MEM32(points) && !MEM32(points + 4) && id >> 8 == 0x59) {	// (0x59: the texts of a match under way)
+			MEM32(points + 4 * second) = lead;
+			given = 1;
+			fprintf(stderr, "[TEST] a lead of %u\n", lead);
+		}
+	}
 	if (!on || !seen || !out)
 		return;
 	struct timespec t;

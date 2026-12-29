@@ -73,7 +73,7 @@ fetch "$XBOXRECOMP_URL" "$XBOXRECOMP_COMMIT" "$BUILD/xboxrecomp" "$REPO/patches/
 fetch "$VITAGL_URL" "$(cat "$REPO/vitagl/BASE")" "$BUILD/vitaGL" "$REPO/vitagl/vitagl-nbastreetv2.patch"
 
 # 3. The game's code, translated to C and then prepared for the Vita (vita/tools/postgen.py)
-if [ ! -f "$BUILD/gen/.done" ]; then
+if [ ! -f "$BUILD/gen/.done" ] || [ "$REPO/tools/fixgen.py" -nt "$BUILD/gen/.done" ]; then
 	say "Translating the game's executable (some minutes)"
 	rm -rf "$BUILD/gen"; mkdir -p "$BUILD/gen"
 	(cd "$BUILD/xboxrecomp"
@@ -88,7 +88,7 @@ if [ ! -f "$BUILD/gen/.done" ]; then
 	touch "$BUILD/gen/.done"
 fi
 # Again whenever these change: they say which of the game's functions the port replaces. Only the files that differ are touched
-if [ ! -f "$BUILD/gen-vita/.done" ] || [ -n "$(find "$REPO/vita/src" "$REPO/vita/tools" -newer "$BUILD/gen-vita/.done" \( -name '*.c' -o -name '*.py' \))" ]; then
+if [ ! -f "$BUILD/gen-vita/.done" ] || [ "$BUILD/gen/.done" -nt "$BUILD/gen-vita/.done" ] || [ -n "$(find "$REPO/vita/src" "$REPO/vita/tools" -newer "$BUILD/gen-vita/.done" \( -name '*.c' -o -name '*.py' \))" ]; then
 	mkdir -p "$BUILD/gen-vita"
 	rm -rf "$BUILD/gen-new"
 	touch "$BUILD/gen-stamp"
