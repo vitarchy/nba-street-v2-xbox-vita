@@ -1,0 +1,397 @@
+[
+ {
+  "start": "0x00011486",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x00014F58",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x00015486",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x00017068",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x0001BE0B",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0002008E",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x00024024",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x0002B8A6",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0002EFFE",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x0002FFF4",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0002FFF6",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0002FFF8",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0002FFFF",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x00034C86",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x00036C24",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x00037C86",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x00039088",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0003AA8F",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x0003E488",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x00040AA8",
+  "observed": false,
+  "note": "Pointer in a function table; decodes as a function body."
+ },
+ {
+  "start": "0x00040AAC",
+  "observed": false,
+  "note": "Pointer in a function table; decodes as a function body."
+ },
+ {
+  "start": "0x00041D8C",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0004247C",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x000424BE",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0004B088",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x000764BE",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x00080061",
+  "observed": false,
+  "note": "Pointer in a function table; decodes as a function body."
+ },
+ {
+  "start": "0x00080068",
+  "observed": false,
+  "note": "Pointer in a function table; decodes as a function body."
+ },
+ {
+  "start": "0x00080069",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0008006A",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0008006B",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0008006C",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0008006D",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0008006E",
+  "observed": false,
+  "note": "Pointer in a function table; decodes as a function body."
+ },
+ {
+  "start": "0x0008006F",
+  "observed": false,
+  "note": "Pointer in a function table; decodes as a function body."
+ },
+ {
+  "start": "0x000817CC",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x000A2824",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x000A2C24",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x000A42B8",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x000AB93C",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x000B1C24",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x000E00FA",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x00149FD0",
+  "observed": false,
+  "note": "Pointer in a function table; decodes as a function body."
+ },
+ {
+  "start": "0x001644B6",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0017FFFF",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x001A001A",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x001A4D80",
+  "observed": true,
+  "note": "Indirect-call target observed at runtime."
+ },
+ {
+  "start": "0x001A5270",
+  "observed": true,
+  "note": "Indirect-call target observed at runtime."
+ },
+ {
+  "start": "0x001A52B0",
+  "observed": true,
+  "note": "Indirect-call target observed at runtime."
+ },
+ {
+  "start": "0x001C1C85",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x001C527C",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x001C6540",
+  "observed": false,
+  "note": "Pointer in a function table; decodes as a function body."
+ },
+ {
+  "start": "0x001CD164",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x001CD35E",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x001D054A",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x001D100C",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x001D1E5B",
+  "observed": false,
+  "note": "Pointer in a function table; decodes as a function body."
+ },
+ {
+  "start": "0x001D2016",
+  "observed": false,
+  "note": "Pointer in a function table; decodes as a function body."
+ },
+ {
+  "start": "0x001D2798",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x001D3DD0",
+  "observed": false,
+  "note": "Pointer in a function table; decodes as a function body."
+ },
+ {
+  "start": "0x001D89FE",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x001DC0FC",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x001FEDD0",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x001FEEF0",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x001FEFC0",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x001FF050",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x001FF0D0",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x001FF0E0",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x001FF1A0",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x001FF1B0",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x001FF1E0",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x001FF1F0",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x0020002E",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0020002F",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x00200073",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x00200079",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x0020141B",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ },
+ {
+  "start": "0x002015E9",
+  "observed": false,
+  "note": "Address taken in code; decodes as a function body."
+ },
+ {
+  "start": "0x00202C88",
+  "observed": false,
+  "note": "Pointer in a data table; decodes as a function body."
+ }
+]

@@ -1,0 +1,470 @@
+diff --git i/src/kernel/kernel_bridge.c w/src/kernel/kernel_bridge.c
+index 2c61727..0795761 100644
+--- i/src/kernel/kernel_bridge.c
++++ w/src/kernel/kernel_bridge.c
+@@ -2063,6 +2063,56 @@ static void bridge_KeSetEvent(void)
+         g_eax = 0;
+ }
+ 
++/* D3D may write its "wake me" (NO_OPERATION 5) into a place of the ring that has been read already: GET only moves when a whole
++ * segment is done. The interrupt never came and the title slept for good, with a busy PC. Once everything submitted is executed,
++ * whoever sleeps on that event is owed its wake-up (from the port's console kernel, vita/ext) */
++#define KE_WAITERS_N 16
++static volatile uint32_t s_ke_wait_va[KE_WAITERS_N];
++static volatile LONG     s_ke_wait_cnt[KE_WAITERS_N];
++
++static int ke_wait_slot(uint32_t va)
++{
++    int i;
++    for (i = 0; i < KE_WAITERS_N; i++)
++        if (s_ke_wait_va[i] == va)
++            return i;
++    for (i = 0; i < KE_WAITERS_N; i++)
++        if (s_ke_wait_va[i] == 0 &&
++            InterlockedCompareExchange((volatile LONG *)&s_ke_wait_va[i], (LONG)va, 0) == 0)
++            return i;
++    for (i = 0; i < KE_WAITERS_N; i++)          /* lost a race for a slot */
++        if (s_ke_wait_va[i] == va)
++            return i;
++    return -1;
++}
++
++int xbox_guest_event_kick(uint32_t va)
++{
++    int i, type;
++    HANDLE ge;
++    for (i = 0; i < KE_WAITERS_N; i++)
++        if (s_ke_wait_va[i] == va)
++            break;
++    if (i == KE_WAITERS_N || s_ke_wait_cnt[i] <= 0)
++        return 0;
++    ge = ke_guest_event(va, &type);
++    if (!ge)
++        return 0;
++    BRIDGE_MEM32(va + 4) = 1;
++    SetEvent(ge);
++    return 1;
++}
++
++/* Is anybody waiting on it? Asked BEFORE looking whether everything has been executed: a waiter seen first has already submitted all it had */
++int xbox_guest_event_waited(uint32_t va)
++{
++    int i;
++    for (i = 0; i < KE_WAITERS_N; i++)
++        if (s_ke_wait_va[i] == va)
++            return __atomic_load_n(&s_ke_wait_cnt[i], __ATOMIC_SEQ_CST) > 0;
++    return 0;
++}
++
+ /* ── KeWaitForSingleObject (ordinal 159) ─────────────────── */
+ static void bridge_KeWaitForSingleObject(void)
+ {
+@@ -2079,9 +2129,12 @@ static void bridge_KeWaitForSingleObject(void)
+         int type;
+         HANDLE ge = ke_guest_event_prepare(object, &type);
+         if (ge) {
++            int ws = ke_wait_slot(object);
++            if (ws >= 0) InterlockedIncrement(&s_ke_wait_cnt[ws]);
+             g_eax = (uint32_t)xbox_KeWaitForSingleObject(
+                 ge, wait_reason, wait_mode,
+                 (BOOLEAN)alertable, XBOX_TO_NATIVE(timeout_ptr));
++            if (ws >= 0) InterlockedDecrement(&s_ke_wait_cnt[ws]);
+             if (g_eax == 0 && type == 1)               /* synchronization: consumed */
+                 BRIDGE_MEM32(object + 4) = 0;
+             return;
+@@ -4323,6 +4376,10 @@ static NTSTATUS bridge_create_file_impl(
+                 gpath[k] = name.Buffer[k];
+             gpath[len] = 0;
+         }
++        {   // (vita/src/auto.c, in the builds that have it)
++            extern void nba2_opened(const char *path) __attribute__((weak));
++            if (nba2_opened) nba2_opened(gpath);
++        }
+         if (status) {
+             /* Once a path has its "[FILE] missing" line, its later attempts
+              * are counted rather than printed: a looping stream re-opens a
+@@ -4843,6 +4900,10 @@ static void bridge_NtReadFile(void)
+             keep_pos = 0;
+         g_eax = (uint32_t)xbox_NtReadFile(handle, NULL, NULL, NULL, &ios,
+                     XBOX_TO_NATIVE(buffer_va), length, poff);
++        {   // (vita/src/texts.c, in the builds that have it)
++            extern void nba2_read(void *data, uint32_t size) __attribute__((weak));
++            if (nba2_read && !g_eax) nba2_read(XBOX_TO_NATIVE(buffer_va), (uint32_t)ios.Information);
++        }
+         if (keep_pos)
+             xbox_NtSetInformationFile(handle, &pios, &pos, sizeof pos,
+                                       XboxFilePositionInformation);
+diff --git i/src/kernel/kernel_hal.c w/src/kernel/kernel_hal.c
+index 38aeeaf..d96a806 100644
+--- i/src/kernel/kernel_hal.c
++++ w/src/kernel/kernel_hal.c
+@@ -1476,6 +1476,17 @@ VOID __stdcall xbox_AvSendTVEncoderOption(
+         *Result = AV_PACK_HDTV
+                 | (AV_STANDARD_NTSC_M << AV_STANDARD_SHIFT)
+                 | AV_REFRESH_60Hz;
++        {   /* the European console, with RECOMP_AV_REGION=pal (kernel_xbox.c): 576 lines at 50 Hz and 480 at 60 */
++            const char *region = getenv("RECOMP_AV_REGION");
++            if (region && !strcmp(region, "pal"))
++                *Result = AV_PACK_STANDARD | (AV_STANDARD_PAL_I << AV_STANDARD_SHIFT)
++                        | AV_REFRESH_60Hz | AV_REFRESH_50Hz;
++        }
++        {   /* The settings' widescreen bit is here too, in its place in the settings: a title asks for a mode with it and D3D looks for that row */
++            const char *wide = getenv("RECOMP_VIDEO_WIDESCREEN");
++            if (wide && !strcmp(wide, "1"))
++                *Result |= 0x00010000u;
++        }
+         break;
+ 
+     case AV_OPTION_QUERY_MODE:
+diff --git i/src/kernel/kernel_xbox.c w/src/kernel/kernel_xbox.c
+index c2aece7..98b323f 100644
+--- i/src/kernel/kernel_xbox.c
++++ w/src/kernel/kernel_xbox.c
+@@ -242,6 +242,16 @@ NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
+         }
+         break;
+ 
++    case 0x103:     /* XC_FACTORY_AV_REGION, what XGetVideoStandard reads: RECOMP_AV_REGION=pal for the
++                     * European discs that go back to the dashboard on any other console */
++        if (ValueLength >= sizeof(ULONG)) {
++            const char *region = getenv("RECOMP_AV_REGION");
++            *(PULONG)Value = region && !strcmp(region, "pal") ? 0x00800300 : 0x00400100;
++            if (Type) *Type = 4; /* REG_DWORD */
++            if (ResultLength) *ResultLength = sizeof(ULONG);
++        }
++        break;
++
+     case XC_AUDIO:
+         /* Stereo PCM matches the two-channel host output. 1 means mono;
+          * advertising AC3 requires an encoded-output path. */
+diff --git i/src/kernel/xbox_memory_layout.c w/src/kernel/xbox_memory_layout.c
+index 36739a1..0bc4034 100644
+--- i/src/kernel/xbox_memory_layout.c
++++ w/src/kernel/xbox_memory_layout.c
+@@ -747,7 +747,7 @@ static void ac97_arm_write_trap(void)
+     return;
+ #endif
+     g_ac97_page = (char *)g_mcpx_memory + AC97_NABM_OFFSET;
+-#if !defined(_WIN32) && defined(__aarch64__)
++#if !defined(_WIN32)
+     (void)old;
+     g_ac97_hsize = (size_t)sysconf(_SC_PAGESIZE);
+     if (g_ac97_hsize < AC97_TRAP_BYTES)
+@@ -866,6 +866,13 @@ int xbox_PosixMmioFault(void *ucv, uintptr_t fault)
+     if (va >= MMIO_APU_BASE && va < MMIO_APU_END)
+         return g_apu_state
+             && apu_hook_handle_mmio_posix(ucv, fault, va, 0);
++#if defined(__linux__) && defined(__x86_64__)
++    {
++        extern int xbox_PgraphPosixFault(void *ucv, uintptr_t fault);
++        if (xbox_PgraphPosixFault(ucv, fault))
++            return 1;
++    }
++#endif
+     if (xbox_Ac97PosixFault(ucv, fault))
+         return 1;
+     if (xbox_OhciOwnsAddress(va))
+@@ -1508,7 +1515,7 @@ volatile uint32_t *xbox_Nv2aRegPtr(uint32_t offset)
+ #define PGRAPH_NSOURCE_NOTIFY  (1u << 0)
+ #define PMC_INTR_PGRAPH        (1u << 12)
+ 
+-#if defined(_WIN32)
++#if defined(_WIN32) || (defined(__linux__) && defined(__x86_64__))
+ static char *g_pgraph_page;
+ static CRITICAL_SECTION g_pgraph_cs;          /* the page's open window */
+ static HANDLE g_pgraph_acked;
+@@ -1545,6 +1552,7 @@ static void pgraph_intr_settled(uint32_t v)
+         InterlockedAnd(pmc, (LONG)~PMC_INTR_PGRAPH);
+ }
+ 
++#if defined(_WIN32)
+ static LONG CALLBACK pgraph_write_veh(PEXCEPTION_POINTERS ep)
+ {
+     DWORD code = ep->ExceptionRecord->ExceptionCode;
+@@ -1588,6 +1596,40 @@ static LONG CALLBACK pgraph_write_veh(PEXCEPTION_POINTERS ep)
+     }
+     return EXCEPTION_CONTINUE_SEARCH;
+ }
++#else
++/* The POSIX half: the store is emulated on the open page, as the AC'97 trap
++ * does, so there is no single step. Called from xbox_PosixMmioFault. */
++int xbox_PgraphPosixFault(void *ucv, uintptr_t fault)
++{
++    uintptr_t base = (uintptr_t)g_pgraph_page;
++    uint32_t before;
++    DWORD old;
++    int ok;
++
++    if (!base || fault < base || fault >= base + 0x1000)
++        return 0;
++    EnterCriticalSection(&g_pgraph_cs);
++    if (!VirtualProtect(g_pgraph_page, 0x1000, PAGE_READWRITE, &old)) {
++        LeaveCriticalSection(&g_pgraph_cs);
++        return 0;
++    }
++    before = PG_REG(PGRAPH_INTR_OFF);
++    ok = mmio_emulate_x86_64((ucontext_t *)ucv, (uint32_t)(fault - base),
++                             g_pgraph_page, ac97_posix_rd, ac97_posix_wr);
++    if (ok && fault + 4 > base + PGRAPH_INTR_OFF
++           && fault < base + PGRAPH_INTR_OFF + 4) {
++        /* What the write left is what it wrote: those bits clear. */
++        uint32_t v = before & ~PG_REG(PGRAPH_INTR_OFF);
++        PG_REG(PGRAPH_INTR_OFF) = v;
++        pgraph_intr_settled(v);
++    }
++    if (pgraph_trap_over())
++        SetEvent(g_pgraph_acked);
++    VirtualProtect(g_pgraph_page, 0x1000, PAGE_READONLY, &old);
++    LeaveCriticalSection(&g_pgraph_cs);
++    return ok;
++}
++#endif
+ 
+ static void pgraph_trap_init(void)
+ {
+@@ -1600,7 +1642,10 @@ static void pgraph_trap_init(void)
+         InitializeCriticalSection(&g_pgraph_cs);
+         g_pgraph_acked = CreateEventW(NULL, FALSE, FALSE, NULL);
+         /* First, before the title's crash reporter, as for AC'97. */
+-        if (g_pgraph_acked && AddVectoredExceptionHandler(1, pgraph_write_veh)
++        if (g_pgraph_acked
++#if defined(_WIN32)
++                && AddVectoredExceptionHandler(1, pgraph_write_veh)
++#endif
+                 && VirtualProtect(g_pgraph_page, 0x1000, PAGE_READONLY, &old))
+             on = 1;
+         fprintf(stderr, "  [GPU] software-method traps %s\n",
+@@ -1685,7 +1730,11 @@ int xbox_Nv2aPgraphWaitAck(uint32_t timeout_ms)
+                 xbox_Nv2aRaiseGpuIrq();
+                 raised = now;
+             }
++#if defined(_WIN32)
+             YieldProcessor();
++#else
++            __builtin_ia32_pause();
++#endif
+         }
+     }
+ 
+@@ -1897,6 +1946,33 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+                 }
+             }
+         }
++        /* Everything submitted has been executed: wake a D3D fence wait
++         * whose NOP(5) the executor read before it was patched in (see
++         * xbox_guest_event_kick). RECOMP_GPU_FENCE_EVENT names the event. */
++        {
++            static uint32_t fence_va = 0xFFFFFFFFu;
++            extern uint32_t xbox_GetConnectedInterrupt(uint32_t vector);
++            extern int xbox_guest_event_kick(uint32_t va), xbox_guest_event_waited(uint32_t va);
++            if (fence_va == 0xFFFFFFFFu) {
++                const char *e = getenv("RECOMP_GPU_FENCE_EVENT");
++                fence_va = e ? (uint32_t)strtoul(e, NULL, 0) : 0;
++                if (!e) {   /* the event sits 0x1A4 into D3D's miniport, the ISR's context */
++                    uint32_t kint = xbox_GetConnectedInterrupt(3);
++                    if (kint) fence_va = *(uint32_t *)((uintptr_t)(kint + 4) + g_memory_offset) + 0x1A4;
++                    else fence_va = 0xFFFFFFFFu;
++                }
++            }
++            /* shrek2: who waits is looked at first. The other way round this thread could lose its core between the two: the title filled the
++             * ring and slept meanwhile, and was woken by an answer from before (D3D does not look again: it wrote over what had not been read) */
++            if (fence_va && fence_va != 0xFFFFFFFFu && xbox_guest_event_waited(fence_va) &&
++                *(volatile uint32_t *)((char *)regs + NV2A_USER_DMA_PUT) ==
++                *(volatile uint32_t *)((char *)regs + NV2A_USER_DMA_GET) &&
++                xbox_guest_event_kick(fence_va)) {
++                static unsigned kicks;
++                if (kicks++ < 8 || (kicks & 1023) == 0)
++                    fprintf(stderr, "  [NV2A] fence wake (event 0x%08X, #%u)\n", fence_va, kicks);
++            }
++        }
+         if (s_nv2a_trace) {
+             static uint32_t last_start = 0xFFFFFFFFu;
+             uint32_t start = *(volatile uint32_t *)((char *)regs + 0x600800);
+@@ -4498,6 +4574,19 @@ uint32_t xbox_ContiguousAllocEx(uint32_t size, uint32_t alignment,
+ 
+     contig_lock();
+     if (lo_page < g_contig_first_free) lo_page = g_contig_first_free;
++    /* nbastreetv2: blocks of 8 MB or more go from the top down, as on the console. The title takes two of 24 MB, and from
++     * the bottom the first one, pushed past the low reserve to 16 MB, leaves no room for the second. */
++    if (n >= (8u << 20) / CONTIG_PAGE && limit > lo_page && limit - lo_page >= n) {
++        for (p = (limit - n) & ~(align_pages - 1); p >= lo_page && p >= CONTIG_LOW_RESERVE_START; p -= align_pages) {
++            for (q = p; q < p + n && contig_page_free(q, 0); q++)
++                ;
++            if (q == p + n) {
++                contig_take(p, n);
++                result = XBOX_CONTIG_BASE + p * CONTIG_PAGE;
++                break;
++            }
++        }
++    }
+     for (pass = contig_avoid_image() ? 0 : 1; pass < 2 && !result; pass++) {
+         int avoid = pass == 0;
+         p = (lo_page + align_pages - 1) & ~(align_pages - 1);
+diff --git i/src/platform/mmio_decode_x86_64.h w/src/platform/mmio_decode_x86_64.h
+index 1f9836e..82dbda5 100644
+--- i/src/platform/mmio_decode_x86_64.h
++++ w/src/platform/mmio_decode_x86_64.h
+@@ -16,7 +16,8 @@
+  *
+  * Covered forms: MOV 88/89 8A/8B, MOV moffs A0-A3, MOVZX 0F B6/B7, MOVSX
+  * 0F BE/BF, MOV r/m,imm C6/C7, MOVD/MOVQ 0F 6E/7E between XMM and r/m, and
+- * MOVUPS/MOVAPS 0F 10/11 (four dword accesses). Anything else returns 0 and
++ * MOVUPS/MOVAPS 0F 10/11 (four dword accesses), and the ALU and TEST forms
++ * 00-3B, 80/81/83, 84/85, F6/F7 /0. Anything else returns 0 and
+  * logs the faulting RIP plus the first eight opcode bytes once per unique
+  * opcode -- stepping an instruction that was not understood corrupts the
+  * guest silently, which is far worse than a fault naming the opcode.
+@@ -203,6 +204,43 @@ static inline uint64_t mmio_x86_imm(const uint8_t *p, int size, int *len)
+                                       | ((uint32_t)p[3] << 24));
+ }
+ 
++/* ADD OR ADC SBB AND SUB XOR CMP (the x86 group-1 numbering) and TEST (8), with
++ * the flags the instruction would leave. Returns the result. */
++static inline uint64_t mmio_x86_alu(mmio_ctx_t *uc, int op, uint64_t a,
++                                    uint64_t b, int size)
++{
++    uint64_t mask = mmio_x86_size_mask(size), sign = 1ULL << (size * 8 - 1);
++    uint64_t fl = (uint64_t)uc->uc_mcontext.gregs[REG_EFL];
++    uint64_t r, cin = (op == 2 || op == 3) ? (fl & 1) : 0;
++    int cf = 0, of = 0;
++
++    a &= mask;
++    b &= mask;
++    switch (op) {
++    case 0: case 2:
++        r = (a + b + cin) & mask;
++        cf = r < a || (cin && r == a);
++        of = ((a ^ r) & (b ^ r) & sign) != 0;
++        break;
++    case 1: r = a | b; break;
++    case 4: case 8: r = a & b; break;
++    case 6: r = a ^ b; break;
++    default:                                    /* SBB, SUB, CMP */
++        r = (a - b - cin) & mask;
++        cf = a < b || (cin && a == b);
++        of = ((a ^ b) & (a ^ r) & sign) != 0;
++        break;
++    }
++    fl &= ~(uint64_t)0x8D5;                     /* OF SF ZF AF PF CF */
++    fl |= (uint64_t)cf | ((uint64_t)of << 11);
++    if (!r) fl |= 0x40;
++    if (r & sign) fl |= 0x80;
++    if (!__builtin_parity((unsigned)(r & 0xFF))) fl |= 4;
++    if (op != 1 && op != 4 && op != 6 && op != 8) fl |= (a ^ b ^ r) & 0x10;
++    uc->uc_mcontext.gregs[REG_EFL] = (greg_t)fl;
++    return r;
++}
++
+ /* One-shot diagnostic: one line per unique opcode prefix, not per fault. A
+  * title can take thousands of faults on a form that is not decoded, and a
+  * line per fault both floods the log and hides the other forms. */
+@@ -286,7 +324,70 @@ static inline int mmio_emulate_x86_64(mmio_ctx_t *uc, uint32_t off, void *dev,
+     op = ip + prefix;
+     size = rex_w ? 8 : (has66 ? 2 : 4);
+ 
++    /* ALU r/m,r and r,r/m: 00-3B, low three bits 0-3 */
++    if (op[0] < 0x40 && (op[0] & 7) < 4) {
++        int alu = op[0] >> 3, to_reg = op[0] & 2;
++
++        if (!(op[0] & 1))
++            size = 1;
++        mlen = mmio_x86_modrm(op + 1, rex_r, rex_b,
++                              &mod, &reg, &rm, &rip_rel);
++        if (mod == 3)
++            goto undecoded;
++        v = rd(dev, off, size);
++        imm = mmio_x86_read_operand_reg(uc, reg, size, has_rex);
++        v = to_reg ? mmio_x86_alu(uc, alu, imm, v, size)
++                   : mmio_x86_alu(uc, alu, v, imm, size);
++        if (alu != 7) {
++            if (to_reg)
++                mmio_x86_write_operand_reg(uc, reg, v, size, has_rex);
++            else
++                wr(dev, off, v, size);
++        }
++        MMIO_CTX_SET_PC(uc, MMIO_CTX_PC(uc) + prefix + 1 + mlen);
++        return 1;
++    }
++
+     switch (op[0]) {
++    case 0x80:                                  /* ALU r/m8, imm8 */
++    case 0x81:                                  /* ALU r/m, imm */
++    case 0x83:                                  /* ALU r/m, imm8 sign-extended */
++    case 0xF6:                                  /* TEST r/m8, imm8 */
++    case 0xF7: {                                /* TEST r/m, imm */
++        int test = op[0] >= 0xF6;
++
++        if (op[0] == 0x80 || op[0] == 0xF6)
++            size = 1;
++        mlen = mmio_x86_modrm(op + 1, 0, rex_b, &mod, &reg, &rm, &rip_rel);
++        if (mod == 3 || (test && reg > 1))
++            goto undecoded;
++        if (op[0] == 0x83) {
++            imm = (uint64_t)(int64_t)(int8_t)op[1 + mlen];
++            ilen = 1;
++        } else {
++            imm = mmio_x86_imm(op + 1 + mlen, size, &ilen);
++        }
++        v = mmio_x86_alu(uc, test ? 8 : reg, rd(dev, off, size), imm, size);
++        if (!test && reg != 7)
++            wr(dev, off, v, size);
++        MMIO_CTX_SET_PC(uc, MMIO_CTX_PC(uc) + prefix + 1 + mlen + ilen);
++        return 1;
++    }
++
++    case 0x84:                                  /* TEST r/m8, r8 */
++    case 0x85: {                                /* TEST r/m, r */
++        if (op[0] == 0x84)
++            size = 1;
++        mlen = mmio_x86_modrm(op + 1, rex_r, rex_b,
++                              &mod, &reg, &rm, &rip_rel);
++        if (mod == 3)
++            goto undecoded;
++        mmio_x86_alu(uc, 8, rd(dev, off, size),
++                     mmio_x86_read_operand_reg(uc, reg, size, has_rex), size);
++        MMIO_CTX_SET_PC(uc, MMIO_CTX_PC(uc) + prefix + 1 + mlen);
++        return 1;
++    }
++
+     case 0x88:                                  /* MOV r/m8, r8   (store) */
+     case 0x89: {                                /* MOV r/m, r     (store) */
+         if (op[0] == 0x88)
+diff --git i/tools/disasm/config.py w/tools/disasm/config.py
+index 07f74bb..6966d25 100644
+--- i/tools/disasm/config.py
++++ w/tools/disasm/config.py
+@@ -59,7 +59,7 @@ ALL_SECTIONS = {
+ # Conventional PE data-section names; matched by name regardless of the XBE's
+ # executable flag (matches tools/disasm/loader.py's DATA_SECTION_NAMES).
+ _DATA_SECTION_NAMES = frozenset({
+-    ".data", ".data1", ".rdata", ".idata", ".edata", ".reloc", ".tls",
++    ".data", ".data1", ".rdata", ".rodata", "DOLBY", ".idata", ".edata", ".reloc", ".tls",
+ })
+ 
+ _configured_from = None
+diff --git i/tools/disasm/loader.py w/tools/disasm/loader.py
+index f988777..bff1166 100644
+--- i/tools/disasm/loader.py
++++ w/tools/disasm/loader.py
+@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Tuple
+ # the linker maps class those as CODE, and they are exactly the sections we
+ # want disassembled.
+ DATA_SECTION_NAMES = frozenset({
+-    ".data", ".data1", ".rdata", ".idata", ".edata", ".reloc", ".tls",
++    ".data", ".data1", ".rdata", ".rodata", "DOLBY", ".idata", ".edata", ".reloc", ".tls",
+ })
+ 
+ 
+diff --git i/tools/recomp/config.py w/tools/recomp/config.py
+index dc007ee..da99a2c 100644
+--- i/tools/recomp/config.py
++++ w/tools/recomp/config.py
+@@ -24,7 +24,7 @@ FORCE_CODE_SECTIONS = {"XIPS"}
+ 
+ # Sections that are resources/data even if flagged executable.
+ FORCE_DATA_SECTIONS = {
+-    ".data", ".data1", ".rdata",
++    ".data", ".data1", ".rdata", ".rodata", "DOLBY",
+     "EnglishXlate", "JapaneseXlate", "GermanXlate",
+     "FrenchXlate", "SpanishXlate", "ItalianXlate",
+ }
